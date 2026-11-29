@@ -198,8 +198,12 @@ priority: over GTK's theme, under the application's own LOAD-CSS.")
       ;; macOS's system font at its size; GTK's default there is the same font at 12px
       (call-gtk-function (cached-gtk-function "g_object_set" :void '(:pointer :string :string :null) 2)
                          (list (gtk-call "gtk_settings_get_default" :pointer '()) "gtk-font-name" ".AppleSystemUIFont 13px"))
-      ;; Light or dark, now and when the system changes
-      (call-gtk "gtk_server_macos_appearance 1" connection)
+      ;; Light or dark, now and when the system changes; a GTK-server from before this
+      ;; command (gtk-server-jetmonk fc69f25, October 2026) answers -1, unknown
+      (when (equal (call-gtk "gtk_server_macos_appearance 1" connection) "-1")
+        (warn 'gtk-server-feature-missing
+              :command "gtk_server_macos_appearance"
+              :consequence "windows do not follow macOS's light or dark appearance"))
       (load-css *macos-css* :priority :settings))))
 
 (defmethod apply-toolkit-initargs :after ((bar header-bar) initargs)

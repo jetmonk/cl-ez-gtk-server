@@ -127,4 +127,5 @@
    #:gtk-server-died-exit-code
    #:gtk-server-died-error-output
    #:no-gtk-server
-   #:gtk-server-protocol-error))
+   #:gtk-server-protocol-error
+   #:gtk-server-feature-missing))

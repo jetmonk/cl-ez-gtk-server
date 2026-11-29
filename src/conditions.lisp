@@ -43,3 +43,16 @@ amount of arguments."))
                      (gtk-server-protocol-error-command c)
                      (gtk-server-protocol-error-expected c))))
   (:documentation "A reply from GTK-server could not be understood."))
+
+(define-condition gtk-server-feature-missing (warning)
+  ((command :initarg :command :reader gtk-server-feature-missing-command)
+   (consequence :initarg :consequence :reader gtk-server-feature-missing-consequence))
+  (:report (lambda (c stream)
+             (format stream "This GTK-server does not know the command ~a, so ~a.~%~
+                             Install a newer gtk-server-jetmonk: ~
+                             https://github.com/jetmonk/gtk-server-jetmonk"
+                     (gtk-server-feature-missing-command c)
+                     (gtk-server-feature-missing-consequence c))))
+  (:documentation "The running GTK-server is too old for a feature of the toolkit, which
+therefore does not work; the toolkit goes on without it.  MUFFLE-WARNING
+silences it."))

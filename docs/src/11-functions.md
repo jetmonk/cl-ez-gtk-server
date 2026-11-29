@@ -592,6 +592,12 @@ amount of arguments.
 
 Superclass of all errors about the GTK-server connection.
 
+#### `gtk-server-feature-missing` *condition*
+
+The running GTK-server is too old for a feature of the toolkit, which
+therefore does not work; the toolkit goes on without it.  MUFFLE-WARNING
+silences it.
+
 #### `gtk-server-protocol-error` *condition*
 
 A reply from GTK-server could not be understood.

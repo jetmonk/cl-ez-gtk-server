@@ -28,7 +28,10 @@ it, which also makes its pictures.
 
 - GTK-server with GTK4, in the gtk-server-jetmonk variant (or upstream 2.4.7
   with its patches): `gtk-server-gtk4` on the `PATH`, or set
-  `ezgtk:*gtk-server-program*` to its full path.
+  `ezgtk:*gtk-server-program*` to its full path. On macOS, use
+  gtk-server-jetmonk from October 26, 2026 (commit fc69f25) or later, or
+  windows will not follow the system's light or dark appearance (the toolkit
+  warns about this).
 - A Common Lisp with ASDF; tested with SBCL 2.6 on macOS (Apple Silicon).
 - `bordeaux-threads` (for example from Quicklisp). `uiop` comes with ASDF.
 - For the canvas only (`cl-ez-gtk-server/canvas`): `cffi` and `cl-cairo2`,

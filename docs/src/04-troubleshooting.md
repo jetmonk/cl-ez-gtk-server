@@ -150,6 +150,16 @@ The pictures show the macOS look, which is the default on macOS: the system
 font, macOS's colours, and light or dark like the system. Elsewhere, and with
 `(start-gtk-server :look :gtk)`, GTK's own theme, Adwaita, is used.
 
+### This GTK-server does not know the command gtk_server_macos_appearance
+
+The GTK-server is older than this toolkit's macOS look, which asks it to
+follow the system's light or dark appearance. Windows still work, but stay
+light. Build and install a current
+[gtk-server-jetmonk](https://github.com/jetmonk/gtk-server-jetmonk) (October 26,
+2026, commit fc69f25, or later); the version number, 2.4.7, does not tell
+them apart. The warning is a `gtk-server-feature-missing`, which
+`muffle-warning` silences.
+
 ### The canvas: cffi cannot load the Cairo library
 
 cffi does not search MacPorts' and Homebrew's library directories by default.
