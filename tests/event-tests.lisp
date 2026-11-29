@@ -1,0 +1,171 @@
+;;;; Tests for events: handlers, generic functions, define-handler, the event loop.
+;;;; Most tests run without the event loop thread and call PROCESS-EVENTS themselves.
+
+(in-package #:cl-ez-gtk-server/tests)
+
+(defun emit (object signal)
+  "Emit SIGNAL on OBJECT, as if the user had done it, and pump. GTK-server reports only the
+last event of a call, so events caused by the program are pumped one at a time."
+  (ezgtk::gtk-call "g_signal_emit_by_name" :void '(:widget :string) object signal)
+  (pump))
+
+;; A window class with state, and a handler defined with DEFINE-HANDLER
+(defclass test-window (window)
+  ((log :initform '() :accessor test-log)))
+
+(define-handler note-click ((w test-window) button)
+  (push (label button) (test-log w)))
+
+;; A button class that handles its clicks with a method instead of a handler
+(defclass counting-button (button)
+  ((count :initform 0 :accessor click-count)))
+
+(defmethod clicked ((b counting-button) &key)
+  (incf (click-count b)))
+
+(deftest handlers
+  (with-gtk-server (:event-loop nil)
+    (let* ((calls '())
+           (w (make-instance 'window :title "events"))
+           (b (make-instance 'box))
+           (button (make-instance 'button :label "Press"
+                                  :on-click (lambda (window widget &rest data)
+                                              (push (list window widget data) calls)))))
+      (add-child w b)
+      (add-child b button)
+      (emit button "clicked")
+      (check (null calls) "pumped events wait for dispatching")
+      (process-events)
+      (check (= (length calls) 1) "the handler ran once")
+      (check (eq (first (first calls)) w) "handler gets the window")
+      (check (eq (second (first calls)) button) "handler gets the widget")
+      (emit button "clicked") (emit button "clicked")
+      (process-events)
+      (check (= (length calls) 3) "two more clicks, two more calls")
+      ;; Setting a handler later connects the signal
+      (let* ((entry (make-instance 'entry))
+             (texts '()))
+        (add-child b entry)
+        (setf (event-handler entry :on-change) (lambda (w e &key) (declare (ignore w)) (push (text e) texts)))
+        (setf (text entry) "typed")
+        (process-events)
+        (check (equal texts '("typed")) "a handler set with (setf event-handler) runs, on-change")
+        (let ((activated nil))
+          (setf (event-handler entry :on-activate) (lambda (w e &key) (declare (ignore w e)) (setf activated t)))
+          (emit entry "activate")
+          (process-events)
+          (check activated "on-activate (Enter in an entry)")))
+      (check (signals-error-p (lambda () (make-instance 'label :on-click (lambda (&rest x) x))))
+             "a widget without the event cannot take its handler"))))
+
+(deftest toggles-and-values
+  (with-gtk-server (:event-loop nil)
+    (let* ((seen '())
+           (record (lambda (window widget &key) (declare (ignore window)) (push widget seen)))
+           (w (make-instance 'window))
+           (b (make-instance 'box))
+           (check-button (make-instance 'check :label "check" :on-toggle record))
+           (switch (make-instance 'switch :on-toggle record))
+           (scale (make-instance 'scale :on-change record)))
+      (add-child w b)
+      (mapc (lambda (x) (add-child b x)) (list check-button switch scale))
+      (setf (active check-button) t)
+      (process-events)
+      (check (equal seen (list check-button)) "check button: on-toggle")
+      (setf (active switch) t)
+      (process-events)
+      (check (eq (first seen) switch) "switch: on-toggle (notify::active)")
+      ;; A scale needs a range before its value can change
+      (setf (adjustment scale) (find-object (ezgtk::gtk-call "gtk_adjustment_new" :widget
+                                                             '(:double :double :double :double :double :double)
+                                                             0 0 100 1 10 0)))
+      (ezgtk::gtk-call "gtk_range_set_value" :void '(:widget :double) scale 42)
+      (process-events)
+      (check (eq (first seen) scale) "scale: on-change (value-changed)")
+      ;; A drop-down with two items; its change event is the detailed signal notify::selected
+      (let ((items (find-object (ezgtk::gtk-call "gtk_string_list_new" :widget '(:null))))
+            (drop-down (make-instance 'drop-down :on-change record)))
+        (ezgtk::gtk-call "gtk_string_list_append" :void '(:widget :string) items "one")
+        (ezgtk::gtk-call "gtk_string_list_append" :void '(:widget :string) items "two")
+        (add-child b drop-down)
+        (setf (model drop-down) items)
+        (process-events)
+        (setf seen '())
+        (setf (selected drop-down) 1)
+        (process-events)
+        (check (equal seen (list drop-down)) "drop-down: on-change (notify::selected)")
+        (check (= (selected drop-down) 1) "and the selection is item 1")))))
+
+(deftest handler-styles
+  (with-gtk-server (:event-loop nil)
+    (let* ((w (make-instance 'test-window))
+           (b (make-instance 'box))
+           (one (make-instance 'button :label "one" :on-click #'note-click))
+           (two (make-instance 'button :label "two" :on-click 'note-click))
+           (counter (make-instance 'counting-button :label "count")))
+      (add-child w b)
+      (mapc (lambda (x) (add-child b x)) (list one two counter))
+      (emit one "clicked") (emit two "clicked") (emit one "clicked")
+      (process-events)
+      (check (equal (test-log w) '("one" "two" "one")) "define-handler method, specialized on the window class")
+      (emit counter "clicked") (emit counter "clicked")
+      (process-events)
+      (check (= (click-count counter) 2) "a method on CLICKED for a subclass, connected without :on-click"))))
+
+(deftest closing-windows
+  (with-gtk-server (:event-loop nil)
+    (let* ((closed nil)
+           (w (make-instance 'window :title "close me" :on-close (lambda (window widget &key)
+                                                                   (declare (ignore widget))
+                                                                   (setf closed window))))
+           (l (make-instance 'label :label "inside")))
+      (add-child w l)
+      (check (member w (open-windows)) "the window is open")
+      ;; GTK4 closes only a window that is shown
+      (setf (visible w) t)
+      (process-events)
+      (ezgtk::gtk-call "gtk_window_close" :void '(:widget) w)
+      (process-events)
+      (check (eq closed w) "on-close ran, with the window")
+      (check (null (ezgtk::gtk-object-handle w)) "the closed window is forgotten")
+      (check (null (ezgtk::gtk-object-handle l)) "and so is what was in it")
+      (check (not (member w (open-windows))) "it is no longer open"))))
+
+(deftest handler-errors
+  (with-gtk-server (:event-loop nil)
+    (let* ((after nil)
+           (w (make-instance 'window))
+           (b (make-instance 'box))
+           (bad (make-instance 'button :on-click (lambda (&rest x) (declare (ignore x)) (error "handler failed on purpose"))))
+           (good (make-instance 'button :on-click (lambda (&rest x) (declare (ignore x)) (setf after t))))
+           (output (make-string-output-stream)))
+      (add-child w b) (add-child b bad) (add-child b good)
+      (emit bad "clicked") (emit good "clicked")
+      (let ((*error-output* output))
+        (process-events))
+      (check (search "handler failed on purpose" (get-output-stream-string output))
+             "an error in a handler is printed")
+      (check after "and the next event is still handled"))))
+
+(deftest event-loop-thread
+  (with-gtk-server ()                   ; with the event loop thread
+    (let* ((thread nil)
+           (w (make-instance 'window))
+           (button (make-instance 'button :on-click (lambda (&rest x) (declare (ignore x))
+                                                       (setf thread (bt:current-thread))))))
+      (add-child w button)
+      (emit button "clicked")
+      (loop repeat 100 until thread do (sleep 0.01))
+      (check thread "the event loop thread ran the handler without PROCESS-EVENTS")
+      (check (and thread (not (eq thread (bt:current-thread)))) "in its own thread")
+      (check (and thread (equal (bt:thread-name thread) "ezgtk event loop")) "named ezgtk event loop"))))
+
+(deftest loop-task-errors
+  (with-gtk-server (:event-loop nil)
+    (let ((runs 0) (*error-output* (make-broadcast-stream)))
+      (add-loop-task (lambda () (error "A failing task")))
+      (add-loop-task (lambda () (incf runs) 0.01))
+      (process-events)
+      (process-events)
+      (check (= runs 2) "the other tasks go on")
+      (check (= (length (ezgtk::connection-loop-tasks *connection*)) 1) "the failing task is removed"))))

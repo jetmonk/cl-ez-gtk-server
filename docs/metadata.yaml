@@ -1,0 +1,13 @@
+title: "cl-ez-gtk-server"
+subtitle: "Desktop user interfaces from Common Lisp"
+lang: en
+toc-title: Contents
+# PDF
+papersize: a4
+fontsize: 11pt
+geometry: "margin=2.5cm"
+colorlinks: true
+linkcolor: "blue"
+urlcolor: "blue"
+toc: true
+toc-depth: 2
